@@ -638,3 +638,19 @@ module "london_metrics" {
     Name = "london-metrics-development"
   }
 }
+
+module "govwifi_certs" {
+  providers = {
+    aws = aws.london
+  }
+
+  source = "../../govwifi-certs"
+
+  aws_region     = local.london_aws_region
+  env            = local.env
+  aws_account_id = local.aws_account_id
+
+  route53_zone_id = data.aws_route53_zone.main.zone_id
+  domain_name     = data.aws_route53_zone.main.name
+
+}

@@ -1,0 +1,165 @@
+version: 0.2
+
+env:
+  variables:
+    CERT_NAME: "govwifi-radius-cert"
+    S3_PREFIX: "cert_tests_to_delete"
+    RENEW_BEFORE_DAYS: "3"
+    CERT_FILE_PATH: "cert_tests_to_delete/server.pem"
+  
+  parameter-store:
+    S3_BUCKET: "/govwifi-terraform/frontend-certs-bucket"
+
+  secrets-manager:
+    CERT_DOMAIN: "cert_rotate/cert_domain"
+    ACME_EMAIL: "cert_rotate/acme_email"
+    ACME_DIRECTORY_URL: "cert_rotate/acme_directory_url"
+    ACME_EAB_KID: "cert_rotate/acme_eab_kid"
+    ACME_EAB_HMAC_KEY: "cert_rotate/acme_eab_hmac_key"
+    DIGICERT_ORDER_ID: "cert_rotate/order_id"
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - echo "Installing Certbot and the Route 53 DNS plugin"
+      - apt-get update -y
+      - apt-get install -y certbot python3-certbot-dns-route53
+
+  pre_build:
+    commands:
+    - |
+      echo "Certificate domain: ${CERT_DOMAIN}"
+      mkdir -p /tmp/current-cert /tmp/certbot
+      echo "cert location is: s3://${S3_BUCKET}/${S3_PREFIX}/server.pem"
+
+      # Download the currently deployed certificate, if present.
+      # This is used only to decide whether renewal is due.
+
+    
+    - |
+      if FOUND_FILE=$(aws s3api list-objects-v2 \
+        --bucket "${S3_BUCKET}" \
+        --prefix "${CERT_FILE_PATH}" \
+        --query "Contents[?Key=='${CERT_FILE_PATH}'].Key | [0]" \
+        --output text); then
+        if [ "$FOUND_FILE" = "$CERT_FILE_PATH" ]; then
+          aws s3 cp "s3://${S3_BUCKET}/${CERT_FILE_PATH}" /tmp/current-cert/server.pem
+          echo "Downloaded existing certificate."
+        else
+          echo "Found file: ${FOUND_FILE}"
+          echo "Cert file path: ${CERT_FILE_PATH}"
+          echo "No existing certificate found in S3. A new certificate will be issued."
+        fi
+      else
+        echo "Could not check the S3 bucket for the certificate." >&2
+        exit 1
+      fi
+
+
+    - |
+      if [ -f /tmp/current-cert/server.pem ]; then
+        EXPIRY_EPOCH=$(
+          openssl x509 -enddate -noout -in /tmp/current-cert/server.pem \
+            | cut -d= -f2 \
+            | xargs -I{} date -d "{}" +%s
+        )
+
+        RENEWAL_EPOCH=$(date -d "+${RENEW_BEFORE_DAYS} days" +%s)
+        NOW_EPOCH=$(date +%s)
+
+        DAYS_REMAINING=$(( (EXPIRY_EPOCH - NOW_EPOCH) / 86400 ))
+        echo "Certificate expires in ${DAYS_REMAINING} days."
+
+        if [ "${EXPIRY_EPOCH}" -le "${RENEWAL_EPOCH}" ]; then
+          echo "Certificate is due for renewal."
+          echo "RENEW_REQUIRED=true" > /tmp/renew-required
+        else
+          echo "Certificate is not yet due for renewal."
+          echo "RENEW_REQUIRED=false" > /tmp/renew-required
+        fi
+      else
+        echo "No existing certificate; certificate will be issued."
+        echo "RENEW_REQUIRED=true" > /tmp/renew-required
+      fi
+
+  build:
+    commands:
+      - . /tmp/renew-required
+
+      - |
+        if [ "${RENEW_REQUIRED}" = "true" ]; then
+          echo "Requesting/renewing certificate from DigiCert via ACME."
+          echo "Using ACME directory URL: ${ACME_DIRECTORY_URL}?action=reissue&orderId=${DIGICERT_ORDER_ID}"
+
+          certbot certonly \
+            --non-interactive \
+            --agree-tos \
+            --email "${ACME_EMAIL}" \
+            --server "${ACME_DIRECTORY_URL}?action=reissue&orderId=${DIGICERT_ORDER_ID}" \
+            --eab-kid "${ACME_EAB_KID}" \
+            --eab-hmac-key "${ACME_EAB_HMAC_KEY}" \
+            --dns-route53 \
+            -d "${CERT_DOMAIN}" \
+            --cert-name "${CERT_NAME}" \
+            --preferred-challenges dns \
+            --config-dir /tmp/certbot/config \
+            --work-dir /tmp/certbot/work \
+            --logs-dir /tmp/certbot/logs \
+            --force-renewal \
+            -v
+        else
+          echo "Skipping ACME renewal."
+        fi
+
+  post_build:
+    commands:
+      - . /tmp/renew-required
+
+      - |
+        if [ "${RENEW_REQUIRED}" = "true" ]; then
+          CERT_DIR="/tmp/certbot/config/live/${CERT_NAME}"
+
+          echo "Validating renewed certificate."
+          openssl x509 -in "${CERT_DIR}/fullchain.pem" -noout -enddate
+
+          echo "Uploading renewed certificate artifacts to S3."
+
+          aws s3 cp "${CERT_DIR}/fullchain.pem" \
+            "s3://${S3_BUCKET}/${S3_PREFIX}/server.pem" \
+            --sse AES256
+
+          aws s3 cp "${CERT_DIR}/privkey.pem" \
+            "s3://${S3_BUCKET}/${S3_PREFIX}/server.key" \
+            --sse AES256
+
+          echo "Upload complete. Sending notification via SNS."
+          
+          FINGERPRINT=$(openssl x509 -in "${CERT_DIR}/fullchain.pem" \
+            -noout -fingerprint -sha256)
+          EXPIRY=$(openssl x509 -in "${CERT_DIR}/fullchain.pem" \
+            -noout -enddate)
+
+          aws sns publish \
+            --topic-arn "${CERT_NOTIFICATION_TOPIC_ARN}" \
+            --subject "GovWifi certificate renewed" \
+            --message "Certificate: ${CERT_DOMAIN}
+          ${FINGERPRINT}
+          ${EXPIRY}"
+
+          echo "Notification sent."
+
+          echo "Certificate renewal complete."
+        else
+          echo "No renewal performed; nothing uploaded."
+        fi
+
+artifacts:
+  files:
+    - "**/*"
+  base-directory: /tmp/certbot/config/live/${CERT_NAME}
+
+# Add this line back in to certbot command to automatically renew the certs when they are due for renewal:
+# --server "${ACME_DIRECTORY_URL}" \
+
