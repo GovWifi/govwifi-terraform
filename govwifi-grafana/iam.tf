@@ -88,7 +88,7 @@ resource "aws_iam_role_policy" "grafana_instance_policy" {
       ],
       "Condition": {
         "DateGreaterThan": {"aws:CurrentTime": "${time_static.instance_update.rfc3339}"},
-        "DateLessThan": {"aws:CurrentTime": "${timeadd(time_static.instance_update.rfc3339, "10m")}"}
+        "DateLessThan": {"aws:CurrentTime": "${timeadd(time_static.instance_update.rfc3339, "30m")}"}
       }
     }
   ]
