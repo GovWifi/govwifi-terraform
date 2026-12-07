@@ -69,3 +69,53 @@ resource "aws_cloudwatch_event_rule" "daily_publish_orgs_with_less_than_two_admi
   schedule_expression = "cron(30 5 * * ? *)"
   state               = "ENABLED"
 }
+
+# rake metrics:publish_orgs_with_no_signed_mou_count
+resource "aws_cloudwatch_event_rule" "daily_publish_orgs_with_no_signed_mou_count" {
+  name                = "${var.env_name}-daily-publish-orgs-with-no-signed-mou-count"
+  description         = "Triggers daily 05:30 UTC"
+  schedule_expression = "cron(30 5 * * ? *)"
+  state               = "ENABLED"
+}
+
+# rake metrics:publish_orgs_have_no_active_admins_count
+resource "aws_cloudwatch_event_rule" "daily_publish_orgs_have_no_active_admins_count" {
+  name                = "${var.env_name}-daily-publish-orgs-have-no-active-admins-count"
+  description         = "Triggers daily 05:45 UTC"
+  schedule_expression = "cron(45 5 * * ? *)"
+  state               = "ENABLED"
+}
+
+# rake metrics:publish_orgs_with_no_physical_address_for_ip_count
+resource "aws_cloudwatch_event_rule" "daily_publish_orgs_with_no_physical_address_for_ip_count" {
+  name                = "${var.env_name}-daily-pub-orgs-no-addr-for-ip-count"
+  description         = "Triggers daily 06:00 UTC"
+  schedule_expression = "cron(0 6 * * ? *)"
+  state               = "ENABLED"
+}
+
+# rake metrics:publish_organisations_added
+resource "aws_cloudwatch_event_rule" "daily_publish_organisations_added" {
+  name                = "${var.env_name}-daily-publish-organisations-added"
+  description         = "Triggers daily 06:15 UTC"
+  schedule_expression = "cron(15 6 * * ? *)"
+  state               = "ENABLED"
+}
+
+# rake metrics:publish_locations_added
+resource "aws_cloudwatch_event_rule" "daily_publish_locations_added" {
+  name                = "${var.env_name}-daily-publish-locations-added"
+  description         = "Triggers daily 06:15 UTC"
+  schedule_expression = "cron(15 6 * * ? *)"
+  state               = "ENABLED"
+}
+
+# rake metrics:publish_user_signups
+resource "aws_cloudwatch_event_rule" "daily_publish_user_signups" {
+  name                = "${var.env_name}-daily-publish-user-signups"
+  description         = "Triggers daily 06:30 UTC"
+  schedule_expression = "cron(30 6 * * ? *)"
+  state               = "ENABLED"
+}
+
+
