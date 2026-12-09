@@ -303,3 +303,32 @@ resource "aws_scheduler_schedule" "reboot_bastion" {
     })
   }
 }
+
+resource "aws_ssm_document" "session_manager_prefs" {
+  name            = "SSM-SessionManagerRunShell"
+  document_type   = "Session"
+  document_format = "JSON"
+
+  content = jsonencode({
+    schemaVersion = "1.0"
+    description   = "Document to hold regional settings for Session Manager"
+    sessionType   = "Standard_Stream"
+    inputs = {
+      s3BucketName                = ""
+      s3KeyPrefix                 = ""
+      s3EncryptionEnabled         = true
+      cloudWatchLogGroupName      = ""
+      cloudWatchEncryptionEnabled = true
+      cloudWatchStreamingEnabled  = true
+      kmsKeyId                    = ""
+      runAsEnabled                = false
+      runAsDefaultUser            = ""
+      idleSessionTimeout          = "30"
+      maxSessionDuration          = ""
+      shellProfile = {
+        windows = ""
+        linux   = "exec /bin/bash -l"
+      }
+    }
+  })
+}
