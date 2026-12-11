@@ -638,3 +638,14 @@ module "london_metrics" {
     Name = "london-metrics-development"
   }
 }
+
+module "london_forms_submissions" {
+  providers = {
+    aws = aws.london
+  }
+
+  source = "../../govwifi-forms-submissions"
+
+  env_name        = local.env_name
+  aws_region_name = local.london_aws_region_name
+}
